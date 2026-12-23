@@ -1,0 +1,42 @@
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  IMAGE_NAME: "172.18.0.3:5000/kt3-demo-api"
+  IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+
+test:
+  stage: test
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  script:
+    - dotnet test tests/Kt3Demo.Tests/Kt3Demo.Tests.csproj
+
+build:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "$CI_PROJECT_DIR"
+      --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "$IMAGE_NAME:$IMAGE_TAG"
+      --insecure
+  needs:
+    - test
+
+deploy:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  script:
+    - export TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+    - kubectl config set-cluster kt3 --server="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT}" --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    - kubectl config set-credentials gitlab-runner --token="$TOKEN"
+    - kubectl config set-context kt3 --cluster=kt3 --user=gitlab-runner
+    - kubectl config use-context kt3
+    - kubectl set image deployment/kt3-demo-api api="$IMAGE_NAME:$IMAGE_TAG" -n cicd
+    - kubectl rollout status deployment/kt3-demo-api -n cicd
+  needs:
+    - build
