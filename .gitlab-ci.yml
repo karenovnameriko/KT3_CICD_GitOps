@@ -8,12 +8,16 @@ variables:
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
 
 test:
+  tags:
+    - kubernetes
   stage: test
   image: mcr.microsoft.com/dotnet/sdk:10.0
   script:
     - dotnet test tests/Kt3Demo.Tests/Kt3Demo.Tests.csproj
 
 build:
+  tags:
+    - kubernetes
   stage: build
   image:
     name: gcr.io/kaniko-project/executor:v1.23.2-debug
@@ -28,6 +32,8 @@ build:
     - test
 
 deploy:
+  tags:
+    - kubernetes
   stage: deploy
   image: bitnami/kubectl:latest
   script:
