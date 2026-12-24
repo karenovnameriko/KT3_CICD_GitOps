@@ -32,7 +32,7 @@ public class ApiTests : IClassFixture<WebApplicationFactory<Program>>
 
         var content = await response.Content.ReadAsStringAsync();
 
-        Assert.Contains("KT3 Demo API", content);
+        Assert.Contains("BROKEN TEST", content);
         Assert.Contains("1.0.0", content);
     }
 }
