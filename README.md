@@ -1,93 +1,230 @@
-# kt3-cicd
+# KT3. CI/CD и GitOps
 
+## 1. Цель работы
 
+Развернуть локальный CI/CD-контур на базе GitLab и Kubernetes, реализовать классическую модель CI/CD с прямым развёртыванием приложения, а затем перейти к GitOps с использованием ArgoCD.
 
-## Getting started
+В ходе работы проверить различия между push-моделью и pull-моделью управления развёртыванием, а также работу автоматического восстановления желаемого состояния кластера.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 2. Архитектура проекта
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+В проекте используются следующие компоненты:
 
-## Add your files
+- **GitLab CE** — хранение исходного кода и запуск CI/CD pipeline.
+- **GitLab Runner** — выполнение заданий pipeline с использованием Kubernetes Executor.
+- **Kubernetes (kind)** — локальный кластер для размещения приложения и инфраструктурных компонентов.
+- **Container Registry** — локальное хранилище собранных Docker-образов.
+- **Kaniko** — сборка контейнерного образа без Docker-in-Docker.
+- **ArgoCD** — автоматическая синхронизация состояния Kubernetes с конфигурацией из Git-репозитория.
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+Для GitOps используется отдельный репозиторий конфигурации:
 
+`https://github.com/karenovnameriko/kt3-cicd-config`
+
+### Подготовка инфраструктуры
+
+Создан проект GitLab для хранения исходного кода и настройки pipeline.
+
+![GitLab project](screenshots/01-gitlab-project.png)
+
+Зарегистрирован GitLab Runner, подключённый к локальному Kubernetes-кластеру.
+
+![GitLab Runner](screenshots/02-runner-online.png)
+
+## 3. Приложение и Kubernetes
+
+В качестве демонстрационного приложения разработан API на ASP.NET Core.
+
+Реализованы проверки работоспособности приложения и получение информации о нём.
+
+Для проверки приложения использовались автоматические тесты.
+
+![Tests passed](screenshots/03-tests-passed.png)
+
+Подготовлен контейнерный образ приложения.
+
+![Docker build](screenshots/04-docker-build.png)
+
+Выполнена проверка API и его доступности.
+
+![Docker API test](screenshots/05-docker-api-test.png)
+
+Приложение развёрнуто в Kubernetes в пространстве имён `cicd`.
+
+![Kubernetes API](screenshots/06-kubernetes-api.png)
+
+## 4. Классическая модель CI/CD
+
+В первой части работы реализована push-модель развёртывания.
+
+Pipeline состоит из трёх последовательных этапов:
+
+1. **test** — запуск автоматических тестов.
+2. **build** — сборка и отправка Docker-образа в локальный Registry с помощью Kaniko.
+3. **deploy** — обновление образа Deployment с помощью `kubectl set image` и проверка завершения развёртывания.
+
+### 4.1. Проверка этапа тестирования
+
+Для проверки работы контроля качества был намеренно изменён ожидаемый результат одного из тестов. Pipeline завершился ошибкой, последующие этапы не выполнились.
+
+![Failed pipeline](screenshots/07-pipeline-failed.png)
+
+После исправления теста pipeline успешно выполнил все этапы.
+
+![Successful pipeline](screenshots/08-pipeline-success.png)
+
+### 4.2. Сборка и публикация образа
+
+Для сборки использовался Kaniko. Docker-in-Docker не применялся.
+
+Образ отправлялся в локальный Registry с тегом, соответствующим короткому SHA коммита.
+
+![Kaniko push](screenshots/09-kaniko-push.png)
+
+### 4.3. Развёртывание приложения
+
+На этапе `deploy` GitLab Runner обновлял образ приложения непосредственно в Kubernetes:
+
+```bash
+kubectl set image deployment/kt3-demo-api \
+  api="$IMAGE_NAME:$IMAGE_TAG" -n cicd
 ```
-cd existing_repo
-git remote add origin http://gitlab.cicd.svc.cluster.local/root/kt3-cicd.git
-git branch -M main
-git push -uf origin main
+
+После обновления выполнялась проверка состояния Deployment:
+
+```bash
+kubectl rollout status deployment/kt3-demo-api -n cicd
 ```
 
-## Integrate with your tools
+![Classic deploy](screenshots/10-classic-deploy.png)
 
-* [Set up project integrations](http://gitlab.cicd.svc.cluster.local/root/kt3-cicd/-/settings/integrations)
+Работоспособность развёрнутого приложения проверена HTTP-запросом:
 
-## Collaborate with your team
+```bash
+curl -i http://localhost:8080/api/info
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Получен ответ HTTP 200.
 
-## Test and Deploy
+![API HTTP 200](screenshots/11-api-http-200.png)
 
-Use the built-in continuous integration in GitLab.
+### 4.4. Эксперимент 1. Ручное изменение состояния кластера
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+Для проверки push-модели вручную изменено количество реплик Deployment:
 
-***
+```bash
+kubectl scale deployment kt3-demo-api \
+  --replicas=2 -n cicd
+```
 
-# Editing this README
+После изменения Kubernetes запустил две реплики приложения.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Классический pipeline не отслеживает ручные изменения состояния кластера и самостоятельно не восстанавливает исходное количество реплик.
 
-## Suggestions for a good README
+![Classic drift](screenshots/12-classic-drift.png)
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## 5. Переход к GitOps
 
-## Name
-Choose a self-explaining name for your project.
+Во второй части работы управление желаемым состоянием приложения перенесено в отдельный Git-репозиторий:
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+`https://github.com/karenovnameriko/kt3-cicd-config`
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+В репозитории хранится Kubernetes-манифест приложения:
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+`apps/kt3-demo-api/app.yaml`
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+Установлен ArgoCD в режиме `core-install`, без пользовательского веб-интерфейса.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Создан объект Application, который отслеживает конфигурационный репозиторий и синхронизирует его содержимое с пространством имён `cicd`.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+Включены автоматическая синхронизация и self-healing:
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+- `automated` — автоматическое применение изменений из Git.
+- `selfHeal: true` — восстановление состояния кластера при обнаружении расхождений.
+- `prune: true` — удаление ресурсов, отсутствующих в Git-конфигурации.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+### 5.1. Проверка синхронизации ArgoCD
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+После подключения конфигурационного репозитория приложение получило статусы:
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+- Sync Status: `Synced`
+- Health Status: `Healthy`
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+![ArgoCD synced healthy](screenshots/13-argocd-synced-healthy.png)
 
-## License
-For open source projects, say how it is licensed.
+### 5.2. Эксперимент 2. Автоматическое восстановление состояния
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Повторено то же ручное изменение, что и в первом эксперименте:
+
+```bash
+kubectl scale deployment kt3-demo-api \
+  --replicas=2 -n cicd
+```
+
+ArgoCD обнаружил расхождение между состоянием кластера и конфигурацией в Git-репозитории.
+
+Благодаря включённому `selfHeal` исходное количество реплик было автоматически восстановлено.
+
+![GitOps self healing](screenshots/14-gitops-self-healing.png)
+
+## 6. Перевод pipeline на GitOps
+
+Классический этап `deploy` был заменён этапом `update-config`.
+
+Теперь pipeline выполняет следующие действия:
+
+1. Запускает автоматические тесты.
+2. Собирает и публикует образ через Kaniko.
+3. Клонирует конфигурационный репозиторий.
+4. Обновляет тег образа в Kubernetes-манифесте.
+5. Создаёт коммит и отправляет изменения в конфигурационный репозиторий.
+
+Pipeline больше не выполняет прямое обновление Deployment через `kubectl`.
+
+![GitOps pipeline success](screenshots/15-gitops-pipeline-success.png)
+
+### 6.1. Обновление конфигурационного репозитория
+
+После успешного выполнения pipeline в отдельном Git-репозитории появился новый коммит с обновлённым тегом образа.
+
+![Config repo update](screenshots/16-config-repo-update.png)
+
+ArgoCD обнаружил изменение в репозитории и автоматически применил новую конфигурацию к Kubernetes.
+
+Проверено состояние приложения:
+
+- Application: `kt3-demo-api`
+- Sync Status: `Synced`
+- Health Status: `Healthy`
+
+Проверено обновление образа Deployment и успешный запуск нового Pod.
+
+![ArgoCD GitOps deployment](screenshots/17-argocd-gitops-deployment.png)
+
+## 7. Сравнение моделей CI/CD и GitOps
+
+| Критерий | Классическая CI/CD | GitOps |
+|---|---|---|
+| Управление развёртыванием | Pipeline | ArgoCD |
+| Источник желаемого состояния | Команды pipeline | Git-репозиторий |
+| Обновление приложения | `kubectl set image` | Изменение манифеста в Git |
+| Обнаружение расхождений | Автоматически не выполняется | ArgoCD обнаруживает drift |
+| Восстановление состояния | Требуется повторное действие | Автоматический self-healing |
+
+## 8. Результаты работы
+
+В ходе выполнения работы:
+
+- Развёрнут локальный CI/CD-контур на базе GitLab и Kubernetes.
+- Настроен GitLab Runner с Kubernetes Executor.
+- Реализован pipeline с отдельными этапами тестирования, сборки и развёртывания.
+- Проверена блокировка pipeline при ошибке тестирования.
+- Выполнена сборка и публикация образа с помощью Kaniko.
+- Реализовано прямое развёртывание приложения в Kubernetes.
+- Проведён эксперимент с ручным изменением состояния кластера в классической модели.
+- Установлен и настроен ArgoCD.
+- Создан отдельный Git-репозиторий для Kubernetes-конфигурации.
+- Реализован GitOps pipeline, обновляющий конфигурационный репозиторий.
+- Проверена автоматическая синхронизация ArgoCD и восстановление состояния кластера с помощью self-healing.
+
+**Вывод:** классическая push-модель выполняет развёртывание непосредственно из pipeline, но не обеспечивает автоматического восстановления состояния после ручных изменений. GitOps использует Git как источник желаемого состояния, а ArgoCD самостоятельно отслеживает и устраняет расхождения между конфигурацией и фактическим состоянием Kubernetes.
