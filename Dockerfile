@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM 172.18.0.3:5000/kt3/dotnet-sdk:10.0 AS build
 WORKDIR /src
 
 COPY src/Kt3Demo.Api/Kt3Demo.Api.csproj src/Kt3Demo.Api/
@@ -10,7 +10,7 @@ RUN dotnet publish src/Kt3Demo.Api/Kt3Demo.Api.csproj \
     -o /app/publish \
     --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM 172.18.0.3:5000/kt3/dotnet-aspnet:10.0 AS runtime
 WORKDIR /app
 
 COPY --from=build /app/publish .
